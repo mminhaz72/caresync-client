@@ -44,19 +44,21 @@ export default function ProfilePage() {
     }
 
     if (user) {
-      setName(user.name || "");
-      setAvatarUrl(user.image || "");
+      queueMicrotask(() => {
+        setName(user.name || "");
+        setAvatarUrl(user.image || "");
 
-      const savedExtra = localStorage.getItem(`caresync_profile_${user.email}`);
-      if (savedExtra) {
-        try {
-          const parsed = JSON.parse(savedExtra);
-          setPhone(parsed.phone || "");
-          setBio(parsed.bio || "");
-        } catch {
-          // ignore malformed storage
+        const savedExtra = localStorage.getItem(`caresync_profile_${user.email}`);
+        if (savedExtra) {
+          try {
+            const parsed = JSON.parse(savedExtra);
+            setPhone(parsed.phone || "");
+            setBio(parsed.bio || "");
+          } catch {
+            // ignore malformed storage
+          }
         }
-      }
+      });
     }
   }, [session, isPending, router, user]);
 
@@ -115,13 +117,11 @@ export default function ProfilePage() {
 
     setSaving(true);
     try {
-      // Update BetterAuth user name & avatar image
       await authClient.updateUser({
         name: name.trim(),
         image: avatarUrl || undefined,
       });
 
-      // Persist extra profile fields (phone & bio)
       if (user?.email) {
         localStorage.setItem(
           `caresync_profile_${user.email}`,
