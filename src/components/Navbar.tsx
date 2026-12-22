@@ -18,18 +18,32 @@ import { useSession, signOut } from "@/lib/auth-client";
 import { removeStoredToken } from "@/lib/api";
 import { toast } from "sonner";
 
+type NormalizedRole = "admin" | "operator" | "doctor" | "patient" | null;
+
+function normalizeRole(raw?: string | null): NormalizedRole {
+  const val = String(raw ?? "").trim().toLowerCase();
+  if (val === "admin") return "admin";
+  if (val === "operator") return "operator";
+  if (val === "doctor") return "doctor";
+  if (val === "patient") return "patient";
+  return null;
+}
+
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [dbRole, setDbRole] = useState<NormalizedRole>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const user = session?.user as
     | { name?: string; email?: string; image?: string | null; role?: string }
     | undefined;
-  const userRole = (user?.role || "patient").toLowerCase();
+
+  const sessionRole = normalizeRole(user?.role);
+  const userRole: NormalizedRole = dbRole ?? sessionRole;
 
   const navLinks = [
     { href: "/", label: "Home" },
@@ -38,6 +52,38 @@ export default function Navbar() {
     { href: "/#how-it-works", label: "How It Works" },
     { href: "/ai-assistant", label: "AI Health Assistant", icon: Bot },
   ];
+
+  // Sync actual role from MongoDB users/user collection so stale session role doesn't show PATIENT
+  useEffect(() => {
+    let active = true;
+
+    async function syncRole() {
+      if (!user?.email) {
+        if (active) setDbRole(null);
+        return;
+      }
+
+      try {
+        const res = await fetch(
+          `/api/users/me?email=${encodeURIComponent(user.email)}`,
+          { cache: "no-store", credentials: "include" }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const resolved = normalizeRole(data?.role);
+        if (active && resolved) {
+          setDbRole(resolved);
+        }
+      } catch {
+        // Ignore transient network errors and keep sessionRole
+      }
+    }
+
+    syncRole();
+    return () => {
+      active = false;
+    };
+  }, [user?.email, pathname]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -57,20 +103,28 @@ export default function Navbar() {
     try {
       await signOut();
       removeStoredToken();
+      setDbRole(null);
       setDropdownOpen(false);
       setMobileOpen(false);
       toast.success("Logged out successfully");
       router.push("/");
+      router.refresh();
     } catch {
       toast.error("Failed to logout");
     }
   };
 
-  const getRoleBadgeStyle = (role: string) => {
+  const getRoleBadgeStyle = (role: Exclude<NormalizedRole, null>) => {
     if (role === "admin") return "bg-purple-100 text-purple-700";
     if (role === "operator" || role === "doctor")
       return "bg-teal-100 text-teal-700";
     return "bg-blue-100 text-blue-700";
+  };
+
+  const getRoleLabel = (role: Exclude<NormalizedRole, null>) => {
+    if (role === "admin") return "ADMIN";
+    if (role === "operator" || role === "doctor") return "OPERATOR";
+    return "PATIENT";
   };
 
   return (
@@ -133,13 +187,15 @@ export default function Navbar() {
                   <span className="max-w-[120px] truncate text-sm font-semibold text-slate-800">
                     {user.name || "User"}
                   </span>
-                  <span
-                    className={`mt-0.5 rounded px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wide ${getRoleBadgeStyle(
-                      userRole
-                    )}`}
-                  >
-                    {userRole}
-                  </span>
+                  {userRole && (
+                    <span
+                      className={`mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${getRoleBadgeStyle(
+                        userRole
+                      )}`}
+                    >
+                      {getRoleLabel(userRole)}
+                    </span>
+                  )}
                 </div>
                 <ChevronDown className="h-4 w-4 text-slate-400" />
               </button>
@@ -253,13 +309,15 @@ export default function Navbar() {
                     <p className="text-sm font-semibold text-slate-800">
                       {user.name}
                     </p>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${getRoleBadgeStyle(
-                        userRole
-                      )}`}
-                    >
-                      {userRole}
-                    </span>
+                    {userRole && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${getRoleBadgeStyle(
+                          userRole
+                        )}`}
+                      >
+                        {getRoleLabel(userRole)}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <Link
