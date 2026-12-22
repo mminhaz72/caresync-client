@@ -3,19 +3,24 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { MongoClient } from "mongodb";
 
 const uri = process.env.MONGODB_URI!;
+
 const globalForMongo = globalThis as unknown as {
-  _mongoClient?: MongoClient;
+  _mongoClientPromise?: Promise<MongoClient>;
 };
 
-const client =
-  globalForMongo._mongoClient ??
-  new MongoClient(uri, {
-    maxPoolSize: 10,
-  });
+async function getDb() {
+  if (!globalForMongo._mongoClientPromise) {
+    const client = new MongoClient(uri, {
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 10000,
+    });
+    globalForMongo._mongoClientPromise = client.connect();
+  }
+  const client = await globalForMongo._mongoClientPromise;
+  return client.db("caresync");
+}
 
-globalForMongo._mongoClient = client;
-
-const db = client.db("caresync");
+const db = await getDb();
 
 export const auth = betterAuth({
   database: mongodbAdapter(db),
@@ -29,5 +34,10 @@ export const auth = betterAuth({
     },
   },
   secret: process.env.BETTER_AUTH_SECRET,
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  baseURL: process.env.BETTER_AUTH_URL || "https://caresync-client-gilt.vercel.app",
+  trustedOrigins: [
+    "http://localhost:3000",
+    "https://caresync-client-gilt.vercel.app",
+    "https://caresync-client-git-main-minhaz12.vercel.app",
+  ],
 });
