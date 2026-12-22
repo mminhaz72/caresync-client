@@ -2,7 +2,19 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { MongoClient } from "mongodb";
 
-const client = new MongoClient(process.env.MONGODB_URI!);
+const uri = process.env.MONGODB_URI!;
+const globalForMongo = globalThis as unknown as {
+  _mongoClient?: MongoClient;
+};
+
+const client =
+  globalForMongo._mongoClient ??
+  new MongoClient(uri, {
+    maxPoolSize: 10,
+  });
+
+globalForMongo._mongoClient = client;
+
 const db = client.db("caresync");
 
 export const auth = betterAuth({
