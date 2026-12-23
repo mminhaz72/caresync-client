@@ -1,27 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Stethoscope, Loader2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Activity, Loader2, LogIn } from "lucide-react";
 import { signIn } from "@/lib/auth-client";
 import { apiRequest, setStoredToken } from "@/lib/api";
 import { toast } from "sonner";
 
-export default function LoginPage() {
+const DEMO_ACCOUNTS = {
+  patient: {
+    label: "Patient",
+    email: "patient@caresync.com",
+    password: "Password123!",
+  },
+  doctor: {
+    label: "Doctor",
+    email: "doctor@caresync.com",
+    password: "Password123!",
+  },
+  admin: {
+    label: "Admin",
+    email: "admin@caresync.com",
+    password: "Password123!",
+  },
+};
+
+function LoginFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectPath = searchParams.get("redirect") || "/dashboard";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  const fillDemoCredentials = (type: keyof typeof DEMO_ACCOUNTS) => {
+    const account = DEMO_ACCOUNTS[type];
+    setEmail(account.email);
+    setPassword(account.password);
+    toast.info(`${account.label} demo credentials filled`);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const { data, error } = await signIn.email({
-        email,
+        email: normalizedEmail,
         password,
       });
 
@@ -35,8 +64,8 @@ export default function LoginPage() {
       const jwtRes = await apiRequest("/auth/jwt", {
         method: "POST",
         body: JSON.stringify({
-          name: data?.user?.name || email.split("@")[0],
-          email,
+          name: data?.user?.name || normalizedEmail.split("@")[0],
+          email: normalizedEmail,
         }),
       });
 
@@ -45,7 +74,7 @@ export default function LoginPage() {
       }
 
       toast.success("Welcome back to CareSync!");
-      router.push("/dashboard");
+      router.push(redirectPath);
       router.refresh();
     } catch (err: unknown) {
       const message =
@@ -63,7 +92,7 @@ export default function LoginPage() {
     try {
       await signIn.social({
         provider: "google",
-        callbackURL: "/dashboard",
+        callbackURL: redirectPath,
       });
     } catch (err: unknown) {
       const message =
@@ -76,37 +105,40 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+    <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center bg-slate-50/70 px-4 py-12">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
+        {/* Header */}
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm">
-            <Stethoscope className="h-6 w-6" />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <Activity className="h-6 w-6" />
           </div>
-          <h1 className="mt-4 text-2xl font-bold text-slate-900">
-            Log in to CareSync
+          <h1 className="mt-3.5 text-2xl font-bold text-slate-900">
+            Sign in to CareSync
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Access your appointments, slots, or AI Health Assistant.
+          <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-500">
+            Access your patient appointments, specialist schedule, or admin
+            console.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700">
-              Email Address
+            <label className="block text-xs font-semibold text-slate-700">
+              Email
             </label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20"
+              placeholder="you@caresync.com"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700">
+            <label className="block text-xs font-semibold text-slate-700">
               Password
             </label>
             <input
@@ -115,25 +147,29 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading || googleLoading}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60 transition-colors"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-60 transition-colors"
           >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {loading ? "Signing in..." : "Log in"}
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <LogIn className="h-4 w-4" />
+            )}
+            {loading ? "Signing in..." : "Login"}
           </button>
         </form>
 
         {/* Divider */}
-        <div className="my-6 flex items-center gap-3">
+        <div className="my-5 flex items-center gap-3">
           <div className="h-px flex-1 bg-slate-200" />
-          <span className="text-xs font-medium text-slate-500">
-            Or continue with
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            OR
           </span>
           <div className="h-px flex-1 bg-slate-200" />
         </div>
@@ -143,7 +179,7 @@ export default function LoginPage() {
           type="button"
           onClick={handleGoogleLogin}
           disabled={loading || googleLoading}
-          className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors"
+          className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors"
         >
           {googleLoading ? (
             <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
@@ -167,19 +203,57 @@ export default function LoginPage() {
               />
             </svg>
           )}
-          {googleLoading ? "Redirecting to Google..." : "Continue with Google"}
+          {googleLoading
+            ? "Redirecting to Google..."
+            : "Continue with Google (BetterAuth)"}
         </button>
 
-        <p className="mt-6 text-center text-sm text-slate-600">
+        {/* Quick Demo Credentials */}
+        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            Quick Demo Credentials
+          </p>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            {(
+              Object.keys(DEMO_ACCOUNTS) as Array<keyof typeof DEMO_ACCOUNTS>
+            ).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => fillDemoCredentials(key)}
+                className="rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-400 hover:text-teal-700 transition-colors"
+              >
+                {DEMO_ACCOUNTS[key].label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Footer Link */}
+        <p className="mt-5 text-center text-xs text-slate-600">
           Don&apos;t have an account?{" "}
           <Link
             href="/register"
-            className="font-semibold text-teal-700 hover:text-teal-600"
+            className="font-semibold text-teal-700 hover:underline"
           >
-            Create one
+            Register here
           </Link>
         </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-teal-600" />
+        </div>
+      }
+    >
+      <LoginFormContent />
+    </Suspense>
   );
 }
