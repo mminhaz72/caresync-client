@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import {
   Search,
   MapPin,
@@ -56,8 +56,18 @@ const departments = [
   "ENT",
 ];
 
+type FilterKey =
+  | "search"
+  | "department"
+  | "location"
+  | "minFee"
+  | "maxFee"
+  | "sortBy";
+
 function DoctorsListContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
 
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [pagination, setPagination] = useState<Pagination>({
@@ -79,13 +89,15 @@ function DoctorsListContent() {
   const [sortBy, setSortBy] = useState("rating");
   const [page, setPage] = useState(1);
 
+  // Back/Forward বা সরাসরি URL পরিবর্তনের সাথে state সিঙ্ক (loop এড়াতে diff চেকসহ)
   useEffect(() => {
     const qSearch = searchParams.get("search") || "";
     const qDept = searchParams.get("department") || "All";
     const qLoc = searchParams.get("location") || "";
-    setSearch(qSearch);
-    setDepartment(qDept);
-    setLocation(qLoc);
+
+    setSearch((prev) => (prev === qSearch ? prev : qSearch));
+    setDepartment((prev) => (prev === qDept ? prev : qDept));
+    setLocation((prev) => (prev === qLoc ? prev : qLoc));
     setPage(1);
   }, [searchParams]);
 
@@ -118,6 +130,42 @@ function DoctorsListContent() {
       return updated;
     });
   };
+
+  const syncUrlParams = useCallback(
+    (updates: {
+      search?: string;
+      department?: string;
+      location?: string;
+    }) => {
+      const params = new URLSearchParams(searchParams.toString());
+
+      const nextSearch = updates.search !== undefined ? updates.search : search;
+      const nextDept =
+        updates.department !== undefined ? updates.department : department;
+      const nextLoc =
+        updates.location !== undefined ? updates.location : location;
+
+      if (nextSearch.trim()) params.set("search", nextSearch.trim());
+      else params.delete("search");
+
+      if (nextDept && nextDept !== "All") params.set("department", nextDept);
+      else params.delete("department");
+
+      if (nextLoc.trim()) params.set("location", nextLoc.trim());
+      else params.delete("location");
+
+      const queryString = params.toString();
+      const nextUrl = queryString ? `${pathname}?${queryString}` : pathname;
+      const currentUrl = searchParams.toString()
+        ? `${pathname}?${searchParams.toString()}`
+        : pathname;
+
+      if (nextUrl !== currentUrl) {
+        router.replace(nextUrl, { scroll: false });
+      }
+    },
+    [searchParams, router, pathname, search, department, location]
+  );
 
   const fetchDoctors = useCallback(async () => {
     setLoading(true);
@@ -168,9 +216,17 @@ function DoctorsListContent() {
     fetchDoctors();
   }, [fetchDoctors]);
 
-  const handleFilterChange = (setter: (val: string) => void, value: string) => {
+  const handleFilterChange = (
+    key: FilterKey,
+    setter: (val: string) => void,
+    value: string
+  ) => {
     setter(value);
     setPage(1);
+
+    if (key === "search") syncUrlParams({ search: value });
+    if (key === "department") syncUrlParams({ department: value });
+    if (key === "location") syncUrlParams({ location: value });
   };
 
   const resetFilters = () => {
@@ -181,6 +237,7 @@ function DoctorsListContent() {
     setMaxFee("");
     setSortBy("rating");
     setPage(1);
+    router.replace(pathname, { scroll: false });
   };
 
   return (
@@ -214,7 +271,7 @@ function DoctorsListContent() {
                   type="text"
                   value={search}
                   onChange={(e) =>
-                    handleFilterChange(setSearch, e.target.value)
+                    handleFilterChange("search", setSearch, e.target.value)
                   }
                   placeholder="Name, specialty, clinic..."
                   className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
@@ -230,7 +287,7 @@ function DoctorsListContent() {
               <select
                 value={department}
                 onChange={(e) =>
-                  handleFilterChange(setDepartment, e.target.value)
+                  handleFilterChange("department", setDepartment, e.target.value)
                 }
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
               >
@@ -251,7 +308,7 @@ function DoctorsListContent() {
                 type="text"
                 value={location}
                 onChange={(e) =>
-                  handleFilterChange(setLocation, e.target.value)
+                  handleFilterChange("location", setLocation, e.target.value)
                 }
                 placeholder="e.g. Dhaka"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-600"
@@ -266,7 +323,9 @@ function DoctorsListContent() {
               <input
                 type="number"
                 value={minFee}
-                onChange={(e) => handleFilterChange(setMinFee, e.target.value)}
+                onChange={(e) =>
+                  handleFilterChange("minFee", setMinFee, e.target.value)
+                }
                 placeholder="500"
                 min={0}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm outline-none focus:border-teal-600"
@@ -281,7 +340,9 @@ function DoctorsListContent() {
               <input
                 type="number"
                 value={maxFee}
-                onChange={(e) => handleFilterChange(setMaxFee, e.target.value)}
+                onChange={(e) =>
+                  handleFilterChange("maxFee", setMaxFee, e.target.value)
+                }
                 placeholder="2000"
                 min={0}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm outline-none focus:border-teal-600"
@@ -297,7 +358,7 @@ function DoctorsListContent() {
                 <select
                   value={sortBy}
                   onChange={(e) =>
-                    handleFilterChange(setSortBy, e.target.value)
+                    handleFilterChange("sortBy", setSortBy, e.target.value)
                   }
                   className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
                 >
