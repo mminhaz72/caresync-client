@@ -141,45 +141,38 @@ export default function DoctorDetailsPage() {
       return;
     }
 
+    let redirected = false;
     setBooking(true);
     try {
-      const res = await apiRequest("/appointments", {
+      const res = await apiRequest("/payments/init", {
         method: "POST",
         body: JSON.stringify({
           slotId: selectedSlot._id,
           phone: phone.trim() || undefined,
           symptoms: symptoms.trim(),
           medicalHistory: medicalHistory.trim() || undefined,
-          paymentMethod: "sslcommerz",
         }),
       });
 
-      const created = res?.data || res;
-      const appointmentId = created?._id || created?.id || `APT-${Date.now()}`;
-      const tranId =
-        created?.transactionId ||
-        `CS-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-      const amount = selectedSlot.fee ?? doctor?.consultationFee ?? doctor?.fee ?? 1000;
-      const schedule = `${selectedSlot.date} • ${selectedSlot.startTime} - ${selectedSlot.endTime}`;
+      const gatewayUrl = res?.GatewayPageURL || res?.data?.GatewayPageURL;
+      if (!gatewayUrl) {
+        throw new Error(
+          res?.message || "Payment gateway URL was not returned by the server."
+        );
+      }
 
-      toast.success("Slot reserved! Redirecting to SSLCommerz payment...");
-
-      const qs = new URLSearchParams({
-        tranId,
-        amount: String(amount),
-        doctor: doctor?.name || "CareSync Specialist",
-        appointmentId: String(appointmentId),
-        schedule,
-      });
-
-      router.push(`/payment/sandbox?${qs.toString()}`);
+      redirected = true;
+      toast.success("Redirecting to SSLCommerz payment gateway...");
+      window.location.href = gatewayUrl;
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to book appointment";
+        err instanceof Error ? err.message : "Failed to initiate payment";
       toast.error(message);
       fetchDoctor();
     } finally {
-      setBooking(false);
+      if (!redirected) {
+        setBooking(false);
+      }
     }
   };
 
@@ -208,7 +201,8 @@ export default function DoctorDetailsPage() {
   }
 
   const deptLabel = doctor.department || doctor.specialty || "General Medicine";
-  const displayFee = selectedSlot?.fee ?? doctor.consultationFee ?? doctor.fee ?? 500;
+  const displayFee =
+    selectedSlot?.fee ?? doctor.consultationFee ?? doctor.fee ?? 500;
   const slots = doctor.availableSlots || [];
   const qualifications =
     doctor.qualifications && doctor.qualifications.length > 0
