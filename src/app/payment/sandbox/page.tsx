@@ -16,7 +16,7 @@ function SandboxPaymentContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const tranId = searchParams.get("tranId") || `CS-${Date.now()}`;
+  const tranId = searchParams.get("tranId") || "CS-SANDBOX";
   const amount = searchParams.get("amount") || "1000";
   const doctor = searchParams.get("doctor") || "CareSync Specialist";
   const appointmentId = searchParams.get("appointmentId") || "";

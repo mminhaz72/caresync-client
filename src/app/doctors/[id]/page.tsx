@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -57,6 +57,19 @@ interface Doctor {
   availableSlots?: Slot[];
 }
 
+const SAVED_SPECIALISTS_KEY = "caresync_saved_specialists";
+const SAVED_CHANGE_EVENT = "caresync-saved-specialists-change";
+
+function subscribeSavedSpecialists(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", callback);
+  window.addEventListener(SAVED_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(SAVED_CHANGE_EVENT, callback);
+  };
+}
+
 export default function DoctorDetailsPage() {
   const params = useParams();
   const router = useRouter();
@@ -70,7 +83,6 @@ export default function DoctorDetailsPage() {
   const [symptoms, setSymptoms] = useState("");
   const [medicalHistory, setMedicalHistory] = useState("");
   const [booking, setBooking] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
 
   const fetchDoctor = useCallback(async () => {
     if (!doctorId) return;
@@ -88,35 +100,66 @@ export default function DoctorDetailsPage() {
   }, [doctorId]);
 
   useEffect(() => {
-    fetchDoctor();
-  }, [fetchDoctor]);
-
-  useEffect(() => {
     if (!doctorId) return;
+    let active = true;
+
+    const loadDoctor = async () => {
+      try {
+        const res = await apiRequest(`/doctors/${doctorId}`);
+        if (active) {
+          setDoctor(res.data || res);
+        }
+      } catch (err: unknown) {
+        if (active) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Failed to load doctor details";
+          toast.error(message);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadDoctor();
+    return () => {
+      active = false;
+    };
+  }, [doctorId]);
+
+  const getSavedSnapshot = useCallback(() => {
+    if (!doctorId || typeof window === "undefined") return false;
     try {
       const stored = JSON.parse(
-        localStorage.getItem("caresync_saved_specialists") || "[]"
+        localStorage.getItem(SAVED_SPECIALISTS_KEY) || "[]"
       );
-      setIsSaved(Array.isArray(stored) && stored.includes(doctorId));
+      return Array.isArray(stored) && stored.includes(doctorId);
     } catch {
-      // Ignore storage errors
+      return false;
     }
   }, [doctorId]);
 
+  const isSaved = useSyncExternalStore(
+    subscribeSavedSpecialists,
+    getSavedSnapshot,
+    () => false
+  );
+
   const toggleSave = () => {
     try {
-      const stored: string[] = JSON.parse(
-        localStorage.getItem("caresync_saved_specialists") || "[]"
+      const stored = JSON.parse(
+        localStorage.getItem(SAVED_SPECIALISTS_KEY) || "[]"
       );
-      const exists = stored.includes(doctorId);
+      const safeStored: string[] = Array.isArray(stored) ? stored : [];
+      const exists = safeStored.includes(doctorId);
       const updated = exists
-        ? stored.filter((id) => id !== doctorId)
-        : [...stored, doctorId];
-      localStorage.setItem(
-        "caresync_saved_specialists",
-        JSON.stringify(updated)
-      );
-      setIsSaved(!exists);
+        ? safeStored.filter((id) => id !== doctorId)
+        : [...safeStored, doctorId];
+      localStorage.setItem(SAVED_SPECIALISTS_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
       toast.success(
         exists ? "Removed from saved specialists" : "Specialist saved!"
       );
@@ -129,7 +172,9 @@ export default function DoctorDetailsPage() {
     e.preventDefault();
     if (!session?.user) {
       toast.error("Please log in as a patient to book an appointment");
-      router.push(`/login?redirect=${encodeURIComponent(`/doctors/${doctorId}`)}`);
+      router.push(
+        `/login?redirect=${encodeURIComponent(`/doctors/${doctorId}`)}`
+      );
       return;
     }
     if (!selectedSlot) {

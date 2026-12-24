@@ -16,6 +16,7 @@ export function removeStoredToken() {
   localStorage.removeItem("caresync_token");
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}

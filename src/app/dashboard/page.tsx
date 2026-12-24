@@ -119,6 +119,16 @@ interface DepartmentItem {
   status: "ACTIVE" | "INACTIVE";
 }
 
+interface DashboardPayload {
+  currentUser: UserProfile;
+  appointments?: Appointment[];
+  slots?: Slot[];
+  savedDoctorIds?: string[];
+  opAnalytics?: OperatorAnalytics | null;
+  adminAnalytics?: AdminAnalytics | null;
+  allUsers?: UserProfile[];
+}
+
 const DEFAULT_DEPARTMENTS: DepartmentItem[] = [
   {
     id: "cardiology",
@@ -169,6 +179,70 @@ const DEFAULT_DEPARTMENTS: DepartmentItem[] = [
     status: "ACTIVE",
   },
 ];
+
+async function fetchDashboardPayload(): Promise<DashboardPayload> {
+  const meRes = await apiRequest("/auth/me");
+  const currentUser: UserProfile = meRes.user;
+
+  if (currentUser.role === "patient") {
+    const apptRes = await apiRequest("/appointments/my");
+    let savedDoctorIds: string[] = [];
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("caresync_saved_specialists") || "[]"
+      );
+      savedDoctorIds = Array.isArray(saved) ? saved : [];
+    } catch {
+      savedDoctorIds = [];
+    }
+    return {
+      currentUser,
+      appointments: apptRes.data || [],
+      savedDoctorIds,
+    };
+  }
+
+  if (currentUser.role === "operator") {
+    const [apptRes, slotRes, analyticsRes] = await Promise.all([
+      apiRequest("/appointments/doctor"),
+      apiRequest("/slots/my-slots"),
+      apiRequest("/analytics/operator"),
+    ]);
+    return {
+      currentUser,
+      appointments: apptRes.data || [],
+      slots: slotRes.data || [],
+      opAnalytics: analyticsRes.data,
+    };
+  }
+
+  const analyticsRes = await apiRequest("/analytics/admin");
+  let allUsers: UserProfile[] = [{ ...currentUser, status: "ACTIVE" }];
+
+  // Try loading users & doctors if backend routes exist
+  try {
+    const docRes = await apiRequest("/doctors?limit=50");
+    const docList: UserProfile[] = (docRes.data || []).map(
+      (d: UserProfile) => ({
+        ...d,
+        role: "operator" as UserRole,
+        status: d.status || "ACTIVE",
+      })
+    );
+    allUsers = [
+      { ...currentUser, status: "ACTIVE" },
+      ...docList.filter((d) => d.email !== currentUser.email),
+    ];
+  } catch {
+    allUsers = [{ ...currentUser, status: "ACTIVE" }];
+  }
+
+  return {
+    currentUser,
+    adminAnalytics: analyticsRes.data,
+    allUsers,
+  };
+}
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -231,8 +305,8 @@ export default function DashboardPage() {
 
     setLoading(true);
     try {
-      const meRes = await apiRequest("/auth/me");
-      const currentUser: UserProfile = meRes.user;
+      const payload = await fetchDashboardPayload();
+      const { currentUser } = payload;
       setUser(currentUser);
 
       // Set default tab based on role if not yet set
@@ -243,47 +317,23 @@ export default function DashboardPage() {
         return "analytics";
       });
 
-      if (currentUser.role === "patient") {
-        const apptRes = await apiRequest("/appointments/my");
-        setAppointments(apptRes.data || []);
-        try {
-          const saved = JSON.parse(
-            localStorage.getItem("caresync_saved_specialists") || "[]"
-          );
-          setSavedDoctorIds(Array.isArray(saved) ? saved : []);
-        } catch {
-          setSavedDoctorIds([]);
-        }
-      } else if (currentUser.role === "operator") {
-        const [apptRes, slotRes, analyticsRes] = await Promise.all([
-          apiRequest("/appointments/doctor"),
-          apiRequest("/slots/my-slots"),
-          apiRequest("/analytics/operator"),
-        ]);
-        setAppointments(apptRes.data || []);
-        setSlots(slotRes.data || []);
-        setOpAnalytics(analyticsRes.data);
-      } else if (currentUser.role === "admin") {
-        const analyticsRes = await apiRequest("/analytics/admin");
-        setAdminAnalytics(analyticsRes.data);
-
-        // Try loading users & doctors if backend routes exist
-        try {
-          const docRes = await apiRequest("/doctors?limit=50");
-          const docList: UserProfile[] = (docRes.data || []).map(
-            (d: UserProfile) => ({
-              ...d,
-              role: "operator" as UserRole,
-              status: d.status || "ACTIVE",
-            })
-          );
-          setAllUsers([
-            { ...currentUser, status: "ACTIVE" },
-            ...docList.filter((d) => d.email !== currentUser.email),
-          ]);
-        } catch {
-          setAllUsers([{ ...currentUser, status: "ACTIVE" }]);
-        }
+      if (payload.appointments !== undefined) {
+        setAppointments(payload.appointments);
+      }
+      if (payload.savedDoctorIds !== undefined) {
+        setSavedDoctorIds(payload.savedDoctorIds);
+      }
+      if (payload.slots !== undefined) {
+        setSlots(payload.slots);
+      }
+      if (payload.opAnalytics !== undefined) {
+        setOpAnalytics(payload.opAnalytics);
+      }
+      if (payload.adminAnalytics !== undefined) {
+        setAdminAnalytics(payload.adminAnalytics);
+      }
+      if (payload.allUsers !== undefined) {
+        setAllUsers(payload.allUsers);
       }
     } catch (err: unknown) {
       const message =
@@ -295,14 +345,69 @@ export default function DashboardPage() {
   }, [router]);
 
   useEffect(() => {
-    if (!isPending) {
-      if (!session?.user) {
-        router.push("/login");
-      } else {
-        loadDashboardData();
-      }
+    if (isPending) return;
+    if (!session?.user) {
+      router.push("/login");
+      return;
     }
-  }, [isPending, session, router, loadDashboardData]);
+
+    const token = getStoredToken();
+    if (!token) {
+      router.push("/login");
+      return;
+    }
+
+    let active = true;
+
+    fetchDashboardPayload()
+      .then((payload) => {
+        if (!active) return;
+        const { currentUser } = payload;
+        setUser(currentUser);
+
+        // Set default tab based on role if not yet set
+        setActiveTab((prev) => {
+          if (prev) return prev;
+          if (currentUser.role === "patient") return "appointments";
+          if (currentUser.role === "operator") return "slots";
+          return "analytics";
+        });
+
+        if (payload.appointments !== undefined) {
+          setAppointments(payload.appointments);
+        }
+        if (payload.savedDoctorIds !== undefined) {
+          setSavedDoctorIds(payload.savedDoctorIds);
+        }
+        if (payload.slots !== undefined) {
+          setSlots(payload.slots);
+        }
+        if (payload.opAnalytics !== undefined) {
+          setOpAnalytics(payload.opAnalytics);
+        }
+        if (payload.adminAnalytics !== undefined) {
+          setAdminAnalytics(payload.adminAnalytics);
+        }
+        if (payload.allUsers !== undefined) {
+          setAllUsers(payload.allUsers);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to load dashboard";
+        toast.error(message);
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isPending, session, router]);
 
   // Operator Actions
   const handleCreateSlot = async (e: React.FormEvent) => {

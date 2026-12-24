@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback, Suspense } from "react";
+import {
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
+  Suspense,
+} from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import {
@@ -64,6 +71,76 @@ type FilterKey =
   | "maxFee"
   | "sortBy";
 
+const SAVED_SPECIALISTS_KEY = "caresync_saved_specialists";
+const SAVED_CHANGE_EVENT = "caresync-saved-specialists-change";
+
+function subscribeSavedSpecialists(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", callback);
+  window.addEventListener(SAVED_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(SAVED_CHANGE_EVENT, callback);
+  };
+}
+
+function getSavedRawSnapshot(): string {
+  if (typeof window === "undefined") return "[]";
+  try {
+    return localStorage.getItem(SAVED_SPECIALISTS_KEY) || "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+function getSavedServerSnapshot(): string {
+  return "[]";
+}
+
+async function fetchDoctorsData(params: {
+  search: string;
+  department: string;
+  location: string;
+  minFee: string;
+  maxFee: string;
+  sortBy: string;
+  page: number;
+}): Promise<{ list: Doctor[]; pagination: Pagination }> {
+  const query = new URLSearchParams();
+  if (params.search.trim()) query.set("search", params.search.trim());
+  if (params.department !== "All") query.set("department", params.department);
+  if (params.location.trim()) query.set("location", params.location.trim());
+  if (params.minFee) query.set("minFee", params.minFee);
+  if (params.maxFee) query.set("maxFee", params.maxFee);
+  query.set("sortBy", params.sortBy);
+  query.set("page", String(params.page));
+  query.set("limit", "9");
+
+  const res = await apiRequest(`/doctors?${query.toString()}`);
+  let list: Doctor[] = Array.isArray(res)
+    ? res
+    : res.data || res.doctors || [];
+
+  if (params.minFee) {
+    const minVal = Number(params.minFee);
+    list = list.filter((d) => (d.consultationFee ?? d.fee ?? 0) >= minVal);
+  }
+  if (params.maxFee) {
+    const maxVal = Number(params.maxFee);
+    list = list.filter((d) => (d.consultationFee ?? d.fee ?? 0) <= maxVal);
+  }
+
+  return {
+    list,
+    pagination: res.pagination || {
+      total: list.length,
+      page: params.page,
+      limit: 9,
+      totalPages: 1,
+    },
+  };
+}
+
 function DoctorsListContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -77,58 +154,59 @@ function DoctorsListContent() {
     totalPages: 1,
   });
   const [loading, setLoading] = useState(true);
-  const [savedIds, setSavedIds] = useState<string[]>([]);
 
-  const [search, setSearch] = useState(searchParams.get("search") || "");
-  const [department, setDepartment] = useState(
-    searchParams.get("department") || "All"
-  );
-  const [location, setLocation] = useState(searchParams.get("location") || "");
+  const qSearch = searchParams.get("search") || "";
+  const qDept = searchParams.get("department") || "All";
+  const qLoc = searchParams.get("location") || "";
+  const urlKey = `${qSearch}\0${qDept}\0${qLoc}`;
+
+  const [prevUrlKey, setPrevUrlKey] = useState(urlKey);
+  const [search, setSearch] = useState(qSearch);
+  const [department, setDepartment] = useState(qDept);
+  const [location, setLocation] = useState(qLoc);
   const [minFee, setMinFee] = useState("");
   const [maxFee, setMaxFee] = useState("");
   const [sortBy, setSortBy] = useState("rating");
   const [page, setPage] = useState(1);
 
-  // Back/Forward বা সরাসরি URL পরিবর্তনের সাথে state সিঙ্ক (loop এড়াতে diff চেকসহ)
-  useEffect(() => {
-    const qSearch = searchParams.get("search") || "";
-    const qDept = searchParams.get("department") || "All";
-    const qLoc = searchParams.get("location") || "";
-
-    setSearch((prev) => (prev === qSearch ? prev : qSearch));
-    setDepartment((prev) => (prev === qDept ? prev : qDept));
-    setLocation((prev) => (prev === qLoc ? prev : qLoc));
+  // Back/Forward বা সরাসরি URL পরিবর্তনের সাথে state সিঙ্ক (loop এড়াতে urlKey চেকসহ)
+  if (urlKey !== prevUrlKey) {
+    setPrevUrlKey(urlKey);
+    setSearch(qSearch);
+    setDepartment(qDept);
+    setLocation(qLoc);
     setPage(1);
-  }, [searchParams]);
+  }
 
-  useEffect(() => {
+  const savedRaw = useSyncExternalStore(
+    subscribeSavedSpecialists,
+    getSavedRawSnapshot,
+    getSavedServerSnapshot
+  );
+
+  const savedIds = useMemo<string[]>(() => {
     try {
-      const stored = localStorage.getItem("caresync_saved_specialists");
-      if (stored) setSavedIds(JSON.parse(stored));
+      const parsed = JSON.parse(savedRaw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }, [savedRaw]);
+
+  const toggleSaveDoctor = (doctorId: string) => {
+    const exists = savedIds.includes(doctorId);
+    const updated = exists
+      ? savedIds.filter((id) => id !== doctorId)
+      : [...savedIds, doctorId];
+    try {
+      localStorage.setItem(SAVED_SPECIALISTS_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
     } catch {
       // Ignore storage errors
     }
-  }, []);
-
-  const toggleSaveDoctor = (doctorId: string) => {
-    setSavedIds((prev) => {
-      const exists = prev.includes(doctorId);
-      const updated = exists
-        ? prev.filter((id) => id !== doctorId)
-        : [...prev, doctorId];
-      try {
-        localStorage.setItem(
-          "caresync_saved_specialists",
-          JSON.stringify(updated)
-        );
-      } catch {
-        // Ignore storage errors
-      }
-      toast.success(
-        exists ? "Removed from saved specialists" : "Specialist bookmarked"
-      );
-      return updated;
-    });
+    toast.success(
+      exists ? "Removed from saved specialists" : "Specialist bookmarked"
+    );
   };
 
   const syncUrlParams = useCallback(
@@ -167,54 +245,39 @@ function DoctorsListContent() {
     [searchParams, router, pathname, search, department, location]
   );
 
-  const fetchDoctors = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (search.trim()) params.set("search", search.trim());
-      if (department !== "All") params.set("department", department);
-      if (location.trim()) params.set("location", location.trim());
-      if (minFee) params.set("minFee", minFee);
-      if (maxFee) params.set("maxFee", maxFee);
-      params.set("sortBy", sortBy);
-      params.set("page", String(page));
-      params.set("limit", "9");
-
-      const res = await apiRequest(`/doctors?${params.toString()}`);
-      let list: Doctor[] = Array.isArray(res)
-        ? res
-        : res.data || res.doctors || [];
-
-      if (minFee) {
-        const minVal = Number(minFee);
-        list = list.filter((d) => (d.consultationFee ?? d.fee ?? 0) >= minVal);
-      }
-      if (maxFee) {
-        const maxVal = Number(maxFee);
-        list = list.filter((d) => (d.consultationFee ?? d.fee ?? 0) <= maxVal);
-      }
-
-      setDoctors(list);
-      setPagination(
-        res.pagination || {
-          total: list.length,
-          page,
-          limit: 9,
-          totalPages: 1,
-        }
-      );
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Failed to load specialists";
-      toast.error(message);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, department, location, minFee, maxFee, sortBy, page]);
-
   useEffect(() => {
-    fetchDoctors();
-  }, [fetchDoctors]);
+    let active = true;
+
+    fetchDoctorsData({
+      search,
+      department,
+      location,
+      minFee,
+      maxFee,
+      sortBy,
+      page,
+    })
+      .then(({ list, pagination: nextPagination }) => {
+        if (!active) return;
+        setDoctors(list);
+        setPagination(nextPagination);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to load specialists";
+        toast.error(message);
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [search, department, location, minFee, maxFee, sortBy, page]);
 
   const handleFilterChange = (
     key: FilterKey,
@@ -223,6 +286,7 @@ function DoctorsListContent() {
   ) => {
     setter(value);
     setPage(1);
+    setLoading(true);
 
     if (key === "search") syncUrlParams({ search: value });
     if (key === "department") syncUrlParams({ department: value });
@@ -230,6 +294,15 @@ function DoctorsListContent() {
   };
 
   const resetFilters = () => {
+    const hasChanges =
+      search !== "" ||
+      department !== "All" ||
+      location !== "" ||
+      minFee !== "" ||
+      maxFee !== "" ||
+      sortBy !== "rating" ||
+      page !== 1;
+
     setSearch("");
     setDepartment("All");
     setLocation("");
@@ -237,6 +310,9 @@ function DoctorsListContent() {
     setMaxFee("");
     setSortBy("rating");
     setPage(1);
+    if (hasChanges) {
+      setLoading(true);
+    }
     router.replace(pathname, { scroll: false });
   };
 
@@ -542,7 +618,10 @@ function DoctorsListContent() {
           <div className="mt-10 flex items-center justify-center gap-3">
             <button
               disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => p - 1);
+              }}
               className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" /> Prev
@@ -552,7 +631,10 @@ function DoctorsListContent() {
             </span>
             <button
               disabled={page >= pagination.totalPages}
-              onClick={() => setPage((p) => p + 1)}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => p + 1);
+              }}
               className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Next <ChevronRight className="h-4 w-4" />
