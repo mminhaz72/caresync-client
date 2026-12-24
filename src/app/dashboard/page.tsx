@@ -5,15 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Calendar,
-  DollarSign,
   Users,
   Plus,
   Trash2,
   Loader2,
-  CheckCircle2,
   XCircle,
   Clock,
-  Activity,
   CreditCard,
   Bookmark,
   FileText,
@@ -35,6 +32,10 @@ import {
 import { apiRequest, getStoredToken } from "@/lib/api";
 import { useSession } from "@/lib/auth-client";
 import { toast } from "sonner";
+import {
+  OperatorAnalyticsView,
+  AdminAnalyticsView,
+} from "@/components/DashboardAnalytics";
 
 type UserRole = "patient" | "operator" | "admin";
 
@@ -859,63 +860,11 @@ export default function DashboardPage() {
 
           {/* ================= OPERATOR (DOCTOR) TABS ================= */}
           {user.role === "operator" && activeTab === "analytics" && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-xl font-bold text-slate-900">
-                  Specialist Analytics &amp; Earnings
-                </h1>
-                <p className="text-xs text-slate-500">
-                  Real-time consultation performance and revenue overview.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Total Revenue
-                    </span>
-                    <DollarSign className="h-4 w-4 text-emerald-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    ৳{(opAnalytics?.summary.totalRevenue || 0).toLocaleString()}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Total Appointments
-                    </span>
-                    <Calendar className="h-4 w-4 text-teal-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    {opAnalytics?.summary.totalAppointments || 0}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Completed
-                    </span>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    {opAnalytics?.summary.completedCount || 0}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Open Slots
-                    </span>
-                    <Clock className="h-4 w-4 text-amber-500" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    {opAnalytics?.slots.availableSlots || 0}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <OperatorAnalyticsView
+              analytics={opAnalytics}
+              appointments={appointments}
+              doctorName={user.name}
+            />
           )}
 
           {user.role === "operator" && activeTab === "slots" && (
@@ -1136,108 +1085,11 @@ export default function DashboardPage() {
 
           {/* ================= ADMIN TABS ================= */}
           {user.role === "admin" && activeTab === "analytics" && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-xl font-bold text-slate-900">
-                  CareSync Admin Dashboard
-                </h1>
-                <p className="text-xs text-slate-500">
-                  Overview of platform clinical operations, bookings, and
-                  financial analytics.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Total Revenue
-                    </span>
-                    <DollarSign className="h-4 w-4 text-emerald-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    ৳
-                    {(
-                      adminAnalytics?.bookingStats.totalRevenue || 0
-                    ).toLocaleString()}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Total Bookings
-                    </span>
-                    <Activity className="h-4 w-4 text-teal-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    {adminAnalytics?.bookingStats.totalAppointments || 0}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Active Users
-                    </span>
-                    <Users className="h-4 w-4 text-indigo-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    {totalUsersCount}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span className="text-[11px] font-semibold uppercase">
-                      Verified Specialists
-                    </span>
-                    <ShieldCheck className="h-4 w-4 text-amber-500" />
-                  </div>
-                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                    {doctorsList.length}
-                  </p>
-                </div>
-              </div>
-
-              {/* Revenue by Specialty Bars */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="text-base font-bold text-slate-900">
-                  Consultations &amp; Revenue by Specialty
-                </h2>
-                <div className="mt-4 space-y-3">
-                  {(adminAnalytics?.revenueBySpecialty || []).length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No specialty revenue data yet.
-                    </p>
-                  ) : (
-                    adminAnalytics!.revenueBySpecialty.map((item) => (
-                      <div key={item._id} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-slate-800">
-                            {item._id}
-                          </span>
-                          <span className="text-slate-600">
-                            {item.bookings} bookings •{" "}
-                            <strong className="text-slate-900">
-                              ৳{item.revenue.toLocaleString()}
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className="h-full rounded-full bg-teal-600"
-                            style={{
-                              width: `${Math.min(100, Math.max(15, item.bookings * 25))}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
+            <AdminAnalyticsView
+              analytics={adminAnalytics}
+              totalUsersCount={totalUsersCount}
+              verifiedSpecialistsCount={doctorsList.length}
+            />
           )}
 
           {user.role === "admin" && activeTab === "users" && (
@@ -1473,7 +1325,7 @@ export default function DashboardPage() {
                   <strong className="text-slate-900">
                     {adminAnalytics?.bookingStats.totalAppointments || 0}
                   </strong>{" "}
-                  • Settled Revenue:{" "}
+                  - Settled Revenue:{" "}
                   <strong className="text-emerald-700">
                     ৳
                     {(
