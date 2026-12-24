@@ -1,42 +1,75 @@
-# CareSync — Telehealth & Specialist Care Booking Platform
+# CareSync Client (Frontend)
 
-A full-stack MERN/Next.js telehealth platform with role-based workflows (Patient, Operator/Doctor, Admin), atomic slot booking to prevent double-bookings, MongoDB aggregation analytics, and Gemini AI (`gemini-3.5-flash-lite`) health triage.
+Frontend web application for **CareSync**, a full-stack telehealth consultation and appointment booking platform. Built with **Next.js (App Router)**, **React**, **TypeScript**, and **Tailwind CSS**, integrated with the live **CareSync Server** and **SSLCommerz Sandbox** checkout flow.
 
-## Live Links & Repositories
-- **Live Site:** https://caresync-health.vercel.app
-- **Client Repo:** https://github.com/<your-username>/caresync-client
-- **Server Repo:** https://github.com/<your-username>/caresync-server
+## Live Links
 
-## Test Credentials
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Admin** | `admin@caresync.com` | `Admin@1234` |
-| **Operator / Doctor** | `doctor@gmail.com` | `Doctor@1234` |
-| **Patient** | `pasent@gmail.com` | `Patient@1234` |
+- **Frontend App (Vercel):** https://caresync-client-gilt.vercel.app
+- **Backend API (Render):** https://caresync-server-e06x.onrender.com
+
+## Key Features
+
+- **Specialist Discovery & Detailed Profiles (`/doctors`, `/doctors/[id]`):**
+  - Browse specialists by department, specialty, and consultation fee.
+  - View clinical biography, qualifications, experience, BMDC registration number, languages, clinic, ratings, and availability.
+  - Save/bookmark favorite specialists locally (`localStorage`).
+  - Interactive slot picker displaying live `Available` and `Booked` states for both `Online` and `In-Person` consultations.
+- **Direct SSLCommerz Sandbox Checkout:**
+  - Patients enter contact phone, primary symptoms, and optional medical history right on the doctor's profile page.
+  - Clicking **Confirm & Pay via SSLCommerz** calls `POST /api/payments/init` and redirects directly to SSLCommerz's `GatewayPageURL` supporting **Cards**, **Mobile Banking**, and **Net Banking**.
+  - Verified payments redirect to **`/payment/success`**, showing Transaction ID, Amount Paid, Specialist, confirmed Schedule, a **Download PDF Receipt** button, and a link to the dashboard.
+- **Patient Dashboard (`/dashboard`):**
+  - **My Appointments:** Track consultations, see `Paid` / `Confirmed` / `Cancelled` badges, join online sessions, or cancel bookings.
+  - **Payment History:** View SSLCommerz transactions, amounts, payment status, and download PDF invoices.
+  - **Saved Specialists & Profile Settings:** Quick access to bookmarked doctors and account details.
+- **Specialist / Doctor Dashboard (`/dashboard`):**
+  - **Analytics & Earnings:** KPI cards for Total Revenue, Total Appointments, Completed Consultations, and Open Time Slots, plus Consultation Progress and Monthly Appointment Revenue charts.
+  - **Schedule & Time Slots:** Create and manage consultation slots with overlap protection and live `AVAILABLE` / `BOOKED` status.
+  - **My Patients Queue & Credentials & Docs:** Manage booked patient visits and profile credentials.
+- **Navigation & AI Assistant:** Includes Home, Find Specialists, Clinics & Departments, How It Works, and AI Health Assistant navigation links.
 
 ## Tech Stack
-- **Frontend:** Next.js (App Router), React, TypeScript, Tailwind CSS
-- **Backend:** Node.js, Express.js, MongoDB Atlas (`getDB` native/driver queries & aggregation pipelines)
-- **Auth & Security:** BetterAuth session management + JWT syncing
-- **AI Triage:** Google Gen AI SDK (`@google/genai`) with `gemini-3.5-flash-lite` and `ai_logs` persistence
 
-## Core Features
-- **Role-Based Dashboards:**
-  - **Patient:** Browse/filter specialists, book available consultation slots, view/cancel appointments.
-  - **Operator / Doctor:** Create/manage consultation slots, track revenue/appointments/open slots, mark appointments as `Completed`.
-  - **Admin:** Platform-wide analytics, doctor verification, and transaction audit.
-- **Double-Booking Prevention:** Atomic `findOneAndUpdate` slot reservation flow.
-- **AI Health Assistant (`/ai-assistant`):** Bilingual (English & Bengali) symptom guidance, specialty recommendations, and home-care tips.
-- **Light Theme Consistency:** Enforced light `color-scheme` and `#f8fafc` surface in `src/app/globals.css`.
+- **Framework:** Next.js (App Router)
+- **Language:** TypeScript & React
+- **Styling:** Tailwind CSS
+- **UI & Feedback:** `lucide-react` icons, `sonner` toast notifications
+- **Deployment:** Vercel
 
-## Environment Variables
-- **Server (`.env`):** `PORT`, `CLIENT_URL`, `MONGODB_URI`, `JWT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY`
-- **Client (`.env.local`):** `NEXT_PUBLIC_API_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `MONGODB_URI`
+## Key Routes
+
+| Route | Description |
+| :--- | :--- |
+| `/` | Landing page |
+| `/doctors` | Find Specialists directory (also handles `?payment=failed` / `?payment=cancelled` return redirects) |
+| `/doctors/[id]` | Specialist profile, slot selection, booking form, and SSLCommerz payment initiation |
+| `/login` | User authentication with `redirect` query support |
+| `/dashboard` | Role-based workspace for Patients and Specialists |
+| `/payment/success` | Post-validation booking confirmation page with PDF receipt download |
+
+## End-to-End Booking & Payment Flow
+
+1. A logged-in **Patient** opens `/doctors/[id]`, picks an available time slot, enters phone number, symptoms, and optional medical history.
+2. Submitting the form sends `POST /api/payments/init` to the CareSync backend via `src/lib/api`.
+3. The backend atomically locks the slot, saves a `pending` / `unpaid` appointment, initializes SSLCommerz v4, and returns `GatewayPageURL`.
+4. The client redirects the browser directly to the **SSLCommerz Sandbox** checkout UI (`CARDS`, `MOBILE BANKING`, `NET BANKING`).
+5. After payment confirmation on the Sandbox screen, the backend validates the transaction server-side, marks the appointment `paid` and `confirmed`, and redirects to `/payment/success` with `tranId`, `amount`, `doctor`, `appointmentId`, and `schedule`.
+6. Failed or cancelled transactions automatically unlock the slot and return the user to `/doctors`.
 
 ## Local Setup
-```bash
-# Server
-cd caresync-server && npm install && npm run dev
 
-# Client
-cd caresync-client && npm install && npm run dev
+1. Open your `caresync-client` repository folder and install dependencies:
+   ```bash
+   cd caresync-client
+   npm install
+   ```
+2. Ensure your API client configuration (`src/lib/api`) points to your backend base URL (either `http://localhost:5000` for local development or `https://caresync-server-e06x.onrender.com`).
+3. Start the development server:
+   ```bash
+   npm run dev
+   ```
+4. Open `http://localhost:3000` in your browser.
+
+## Deployment (Vercel)
+
+Deployed on Vercel at `https://caresync-client-gilt.vercel.app`. Make sure the backend's `CLIENT_URL` environment variable matches the deployed frontend origin without a trailing slash so CORS and payment redirects work smoothly.
